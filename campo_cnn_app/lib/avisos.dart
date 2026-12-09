@@ -2,8 +2,13 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
+import 'bitacora_cp.dart';
+import 'modo_prueba.dart';
 import 'registro.dart';
 import 'reglas.dart';
+
+/// Título de las notificaciones; en modo prueba lo identifica en el panel.
+const String tituloAviso = modoPrueba ? 'Campo CNN · MODO PRUEBA' : 'Campo CNN';
 
 class AvisoPendienteAndroid {
   const AvisoPendienteAndroid(this.id, this.texto, this.payload);
@@ -22,7 +27,13 @@ abstract class ProgramadorAvisos {
   Future<void> cancelar(int id);
 }
 
-class ProgramadorAndroid implements ProgramadorAvisos {
+/// Programador capaz de informar qué avisos están visibles en la bandeja de
+/// Android. Solo se usa para registrar evidencia; no cambia ningún estado.
+abstract class ObservadorBandeja {
+  Future<List<int>> activos();
+}
+
+class ProgramadorAndroid implements ProgramadorAvisos, ObservadorBandeja {
   final FlutterLocalNotificationsPlugin plugin = FlutterLocalNotificationsPlugin();
 
   @override
@@ -57,7 +68,7 @@ class ProgramadorAndroid implements ProgramadorAvisos {
 
   @override
   Future<void> programar(int id, DateTime vence, String texto, String payload) async {
-    await plugin.zonedSchedule(id, 'Campo CNN', texto,
+    await plugin.zonedSchedule(id, tituloAviso, texto,
       tz.TZDateTime.from(vence.toUtc(), tz.UTC),
       const NotificationDetails(android: AndroidNotificationDetails(
         'seguimientos', 'Seguimientos',
@@ -68,6 +79,13 @@ class ProgramadorAndroid implements ProgramadorAvisos {
 
   @override
   Future<void> cancelar(int id) => plugin.cancel(id);
+
+  @override
+  Future<List<int>> activos() async =>
+      (await plugin.getActiveNotifications())
+          .map((n) => n.id)
+          .whereType<int>()
+          .toList();
 }
 
 class ResumenAvisos {
@@ -112,10 +130,56 @@ class Avisos {
     final payload = await programador.lanzamiento();
     if (payload != null) abrirDestino(payload);
     permiso = await programador.solicitarPermiso();
+    _registrarPermiso('solicitud_al_iniciar');
   }
 
   Future<void> refrescarPermiso() async {
+    final anterior = permiso;
     permiso = await programador.permisoActual();
+    if (anterior != permiso) _registrarPermiso('cambio_al_reanudar');
+  }
+
+  void _registrarPermiso(String origen) {
+    BitacoraCp.registrar(
+      cps: const ['CP18'],
+      evento: 'permiso_notificaciones',
+      estado: permiso == true ? 'concedido' : 'denegado',
+      datos: {'origen': origen},
+    );
+  }
+
+  static List<String> _cpsAviso(String tipo, List<(String, String)> relaciones) {
+    final motivos = relaciones.map((r) => r.$2).toSet();
+    return switch (tipo) {
+      'revision' => const ['CP07', 'CP08'],
+      'inactividad' => const ['CP11', 'CP13'],
+      _ => [
+          'CP15',
+          if (motivos.contains('revision')) 'CP07',
+          if (motivos.contains('inactividad')) 'CP11',
+        ],
+    };
+  }
+
+  void _registrarAviso(String evento, _Deseado item, int numero,
+      {String? estado, Map<String, Object?> extra = const {}}) {
+    BitacoraCp.registrar(
+      cps: _cpsAviso(item.tipo, item.relaciones),
+      evento: evento,
+      caso: item.payload.startsWith('caso:') ? item.payload.substring(5) : null,
+      estado: estado,
+      datos: {
+        'aviso': item.id,
+        'android_id': numero,
+        'tipo': item.tipo,
+        'vence_utc': item.vence.toUtc().toIso8601String(),
+        'vence_local': item.vence.toLocal().toIso8601String(),
+        'texto': item.texto,
+        'destino': item.payload,
+        'motivos': item.relaciones.map((r) => '${r.$2}:${r.$1}').join(','),
+        ...extra,
+      },
+    );
   }
 
   Future<ResumenAvisos> reconciliar() {
@@ -130,7 +194,8 @@ class Avisos {
       final key = DateTime.parse(r['vence_utc'] as String).toUtc().toIso8601String();
       porFecha.putIfAbsent(key, () => []).add(r);
     }
-    final inactividad = ReglasSeguimiento.avisoInactividad(actividad, revisiones.length);
+    final inactividad = ReglasSeguimiento.avisoInactividad(
+      actividad, revisiones.length, registro.escala);
     final inactivityKey = inactividad?.toUtc().toIso8601String();
     final motivosInactividad = <(String, String)>[
       for (final r in revisiones) (r['id'] as String, 'inactividad')];
@@ -173,9 +238,17 @@ class Avisos {
 
   Future<ResumenAvisos> _reconciliar() async {
     final revisiones = await registro.pendientes();
-    final desired = _plan(revisiones, await registro.ultimaActividad());
+    final ultimaActividad = await registro.ultimaActividad();
+    final desired = _plan(revisiones, ultimaActividad);
     final now = registro.ahora().toUtc();
     final android = {for (final n in await programador.pendientes()) n.id: n};
+    final Object observador = programador;
+    Set<int>? enBandeja;
+    if (BitacoraCp.habilitada && observador is ObservadorBandeja) {
+      try {
+        enBandeja = (await observador.activos()).toSet();
+      } catch (_) {/* solo registro */}
+    }
     final wanted = <int, _Deseado>{};
     for (final item in desired) {
       wanted[await registro.numeroAviso(item.id)] = item;
@@ -190,6 +263,21 @@ class Avisos {
         await registro.estadoAviso(old['id'] as String, old['revision_id'] as String?,
           old['tipo'] as String, DateTime.parse(old['vence_utc'] as String),
           'cancelado', androidId: number);
+        final tipo = old['tipo'] as String;
+        BitacoraCp.registrar(
+          cps: tipo == 'inactividad' ? const ['CP14', 'CP12']
+            : const ['CP10', 'CP14'],
+          evento: 'aviso_cancelado',
+          estado: 'cancelado',
+          datos: {
+            'aviso': old['id'],
+            'android_id': number,
+            'tipo': tipo,
+            'vence_utc': old['vence_utc'],
+            'motivo': revisiones.isEmpty ? 'sin_revisiones_pendientes'
+              : 'ya_no_corresponde',
+          },
+        );
       }
     }
     for (final id in android.keys.toList()) {
@@ -209,6 +297,9 @@ class Avisos {
           item.vence, 'permiso_denegado', androidId: number,
           payload: item.payload, texto: item.texto,
           relaciones: item.relaciones);
+        _registrarAviso('aviso_no_programado', item, number,
+          estado: 'permiso_denegado',
+          extra: {'cp18': 'sin_entrega_registrada'});
         denied++;
         continue;
       }
@@ -231,6 +322,10 @@ class Avisos {
             item.vence, estado, androidId: number,
             payload: item.payload, texto: item.texto,
             relaciones: item.relaciones);
+          _registrarAviso('aviso_vencido', item, number, estado: estado, extra: {
+            'visible_en_bandeja': enBandeja == null ? 'no_consultado'
+              : enBandeja.contains(number) ? 'si' : 'no',
+          });
         } else {
           await registro.sincronizarRelacionesAviso(item.id, item.relaciones);
         }
@@ -260,6 +355,8 @@ class Avisos {
           item.vence, 'fallo_programacion', error: '$e', androidId: number,
           payload: item.payload, texto: item.texto,
           relaciones: item.relaciones);
+        _registrarAviso('aviso_fallo_programacion', item, number,
+          estado: 'fallo_programacion', extra: {'error': '$e'});
         failed++;
         continue;
       }
@@ -268,8 +365,31 @@ class Avisos {
       await registro.estadoAviso(item.id, item.revisionId, item.tipo,
         item.vence, 'programado', androidId: number, payload: item.payload,
         texto: item.texto, relaciones: item.relaciones);
+      _registrarAviso('aviso_programado', item, number, estado: 'programado',
+        extra: {'programado_utc': now.toIso8601String()});
       scheduledCount++;
     }
+    final inactividad = ReglasSeguimiento.avisoInactividad(
+      ultimaActividad, revisiones.length, registro.escala);
+    BitacoraCp.registrar(
+      cps: revisiones.isEmpty ? const ['CP12', 'CP14'] : const ['CP08', 'CP13'],
+      evento: 'reconciliacion',
+      estado: permiso == true ? 'permiso_concedido' : 'permiso_denegado',
+      datos: {
+        'revisiones_pendientes': revisiones.length,
+        'ultima_actividad_utc': ultimaActividad?.toUtc().toIso8601String(),
+        'inactividad_programada_para':
+          inactividad?.toUtc().toIso8601String() ?? 'no_corresponde',
+        'avisos_deseados': desired.length,
+        'programados': scheduledCount,
+        'vencidos': overdue,
+        'denegados': denied,
+        'fallidos': failed,
+        'en_bandeja_android': enBandeja == null ? 'no_consultado'
+          : enBandeja.isEmpty ? 'ninguno' : enBandeja.join(','),
+        'escala': registro.escala.descripcion,
+      },
+    );
     return ResumenAvisos(programados: scheduledCount, denegados: denied,
       fallidos: failed, vencidos: overdue);
   }

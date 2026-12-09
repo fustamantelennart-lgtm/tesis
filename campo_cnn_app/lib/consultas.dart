@@ -7,14 +7,18 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'domain.dart';
+import 'modo_prueba.dart';
 import 'registro.dart';
+import 'reglas.dart';
 
 String fechaLocal(Object? value) {
   if (value == null) return 'Sin fecha';
   final d = DateTime.parse(value as String).toLocal();
   String two(int n) => n.toString().padLeft(2, '0');
+  // En modo prueba los plazos duran minutos: se muestran también los segundos.
+  final segundos = modoPrueba ? ':${two(d.second)}' : '';
   return '${two(d.day)}/${two(d.month)}/${d.year} '
-      '${two(d.hour)}:${two(d.minute)} (hora local)';
+      '${two(d.hour)}:${two(d.minute)}$segundos (hora local)';
 }
 
 bool revisionVencida(Map<String, Object?> revision, DateTime ahora) =>
@@ -26,9 +30,17 @@ bool revisionVencida(Map<String, Object?> revision, DateTime ahora) =>
 String cultivoVisible(Object? valor) =>
     valor == 'arroz' ? 'Arroz' : 'Caña de azúcar';
 
-String plazoVisible(Object? cultivo) => cultivo == 'arroz'
-    ? 'Plazo de seguimiento: 72 horas'
-    : 'Plazo de seguimiento: 7 días';
+String plazoVisible(Object? cultivo) {
+  final base = cultivo == 'arroz'
+      ? 'Plazo de seguimiento: 72 horas'
+      : 'Plazo de seguimiento: 7 días';
+  if (!EscalaTiempo.actual.acelerada) return base;
+  final regla = cultivo == 'arroz'
+      ? ReglasSeguimiento.reglaArroz
+      : ReglasSeguimiento.reglaCana;
+  return '$base (modo prueba: '
+      '${duracionLegible(EscalaTiempo.actual.aplicar(regla))})';
+}
 
 String estadoCasoVisible(Object? estado) =>
     estado == 'cerrado' ? 'Seguimiento cerrado' : 'Seguimiento activo';
@@ -65,6 +77,9 @@ String cuentaRegresiva(Object? vence, DateTime ahora) {
   final minutos = restante.inMinutes.remainder(60);
   if (dias > 0) return 'Faltan $dias ${dias == 1 ? 'día' : 'días'} y $horas h';
   if (horas > 0) return 'Faltan $horas h y $minutos min';
+  if (modoPrueba) {
+    return 'Faltan $minutos min y ${restante.inSeconds.remainder(60)} s';
+  }
   return 'Faltan $minutos min';
 }
 
@@ -172,7 +187,9 @@ class _ConsultasState extends State<Consultas> {
   @override
   void initState() {
     super.initState();
-    _contador = Timer.periodic(const Duration(minutes: 1), (_) {
+    _contador = Timer.periodic(
+        modoPrueba ? const Duration(seconds: 10) : const Duration(minutes: 1),
+        (_) {
       if (mounted) setState(() {});
     });
   }

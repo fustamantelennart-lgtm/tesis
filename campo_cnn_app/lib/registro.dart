@@ -6,7 +6,9 @@ import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
+import 'bitacora_cp.dart';
 import 'domain.dart';
+import 'modo_prueba.dart';
 import 'reglas.dart';
 
 class SeleccionPendiente {
@@ -24,8 +26,12 @@ class Registro {
     this.documentsDirectory,
     this.antesEstadoAviso,
     this.copiarImagen,
+    this.escala = EscalaTiempo.actual,
   }) : ahora = reloj ?? DateTime.now;
   final DateTime Function() ahora;
+
+  /// Unidad de tiempo con que se aplican las reglas (real salvo modo prueba).
+  final EscalaTiempo escala;
   final String? dbPath;
   final Directory? documentsDirectory;
   final Future<void> Function(String estado)? antesEstadoAviso;
@@ -148,7 +154,7 @@ class Registro {
           await d.execute(
             'ALTER TABLE revisiones ADD COLUMN creado_utc_legado TEXT',
           );
-          await _reconstruirCreacionRevisiones(d);
+          await _reconstruirCreacionRevisiones(d, escala);
           await _crearTriggerRevision(d);
         }
       },
@@ -189,7 +195,8 @@ class Registro {
       BEGIN SELECT RAISE(ABORT, 'revision_fuente_invalida'); END''');
   }
 
-  static Future<void> _reconstruirCreacionRevisiones(DatabaseExecutor d) async {
+  static Future<void> _reconstruirCreacionRevisiones(
+      DatabaseExecutor d, EscalaTiempo escala) async {
     final casos = {
       for (final c in await d.query('casos')) c['id'] as String: c,
     };
@@ -207,7 +214,7 @@ class Registro {
       final vence = DateTime.parse(r['vence_utc'] as String).toUtc();
       // Invertir vence = consulta + plazo evita ordenar revisiones por fecha:
       // el reloj pudo retroceder entre dos consultas validas.
-      final creado = vence.subtract(ReglasSeguimiento.plazo(cultivo));
+      final creado = vence.subtract(ReglasSeguimiento.plazo(cultivo, escala));
       final candidatas = consultas
           .where(
             (q) =>
@@ -242,10 +249,52 @@ class Registro {
   String _utc(DateTime d) => d.toUtc().toIso8601String();
 
   Future<void> actividad(String tipo) async {
+    final fecha = ahora();
     await (await db).insert('actividad', {
-      'fecha_utc': _utc(ahora()),
+      'fecha_utc': _utc(fecha),
       'tipo': tipo,
     });
+    if (!BitacoraCp.habilitada) return;
+    try {
+      final pendientes = (await this.pendientes()).length;
+      final inactividad =
+          ReglasSeguimiento.avisoInactividad(fecha, pendientes, escala);
+      BitacoraCp.registrar(
+        cps: const ['CP13'],
+        evento: 'actividad_registrada',
+        estado: tipo,
+        datos: {
+          'revisiones_pendientes': pendientes,
+          'inactividad_reiniciada_hasta':
+              inactividad?.toUtc().toIso8601String() ?? 'sin_aviso',
+          'regla_inactividad':
+              escala.describir(ReglasSeguimiento.reglaInactividad),
+        },
+      );
+    } catch (_) {/* solo registro */}
+  }
+
+  /// Conteos para comprobar persistencia y ausencia de duplicados (CP16).
+  Future<Map<String, Object?>> conteos() async {
+    final d = await db;
+    Future<int> contar(String sql) async =>
+        Sqflite.firstIntValue(await d.rawQuery(sql)) ?? 0;
+    return {
+      'consultas': await contar('SELECT COUNT(*) FROM consultas'),
+      'consultas_intento_duplicado': await contar(
+          'SELECT COUNT(*) FROM (SELECT intento_id FROM consultas WHERE intento_id IS NOT NULL GROUP BY intento_id HAVING COUNT(*) > 1)'),
+      'casos_activos':
+          await contar("SELECT COUNT(*) FROM casos WHERE estado = 'activo'"),
+      'casos_cerrados':
+          await contar("SELECT COUNT(*) FROM casos WHERE estado = 'cerrado'"),
+      'revisiones_pendientes': await contar(
+          "SELECT COUNT(*) FROM revisiones WHERE estado = 'pendiente'"),
+      'revisiones_atendidas': await contar(
+          "SELECT COUNT(*) FROM revisiones WHERE estado = 'atendida'"),
+      'avisos': await contar('SELECT COUNT(*) FROM avisos'),
+      'avisos_cancelados': await contar(
+          "SELECT COUNT(*) FROM avisos WHERE estado = 'cancelado'"),
+    };
   }
 
   Future<SeleccionPendiente> prepararSeleccion(
@@ -373,6 +422,12 @@ class Registro {
       await (copiarImagen?.call(origen, parcial.path) ??
           origen.copy(parcial.path));
       await parcial.rename(foto.path);
+      String? casoFinal;
+      String? revisionNueva;
+      DateTime? venceNueva;
+      var casoAbierto = false;
+      var casoCerrado = false;
+      final positivoFinal = score >= cultivo.umbral;
       await d.transaction((txn) async {
         if (intentoId != null) {
           final previous = await txn.query(
@@ -420,6 +475,7 @@ class Registro {
         }
         if (positivo && caso == null) {
           caso = _id();
+          casoAbierto = true;
           await txn.insert('casos', {
             'id': caso,
             'cultivo': cultivo.clave,
@@ -452,17 +508,23 @@ class Registro {
             whereArgs: [revisionId, 'pendiente'],
           );
         }
+        casoFinal = caso;
         if (positivo) {
+          final nueva = _id();
+          final vence = ReglasSeguimiento.vencer(cultivo, fecha, escala);
+          revisionNueva = nueva;
+          venceNueva = vence;
           await txn.insert('revisiones', {
-            'id': _id(),
+            'id': nueva,
             'caso_id': caso,
             'creado_utc': _utc(fecha),
             'creado_fuente': 'registrado',
             'creado_evidencia': 'consulta:$id',
-            'vence_utc': _utc(ReglasSeguimiento.vencer(cultivo, fecha)),
+            'vence_utc': _utc(vence),
             'estado': 'pendiente',
           });
         } else if (caso != null) {
+          casoCerrado = true;
           await txn.update(
             'casos',
             {'estado': 'cerrado', 'cerrado_utc': _utc(fecha)},
@@ -483,6 +545,19 @@ class Registro {
           );
         }
       });
+      _registrarConsulta(
+        id: id,
+        cultivo: cultivo,
+        score: score,
+        positivo: positivoFinal,
+        caso: casoFinal,
+        revisionAtendida: revisionId,
+        casoAbierto: casoAbierto,
+        casoCerrado: casoCerrado,
+        revisionNueva: revisionNueva,
+        venceNueva: venceNueva,
+        fecha: fecha,
+      );
       return id;
     } catch (_) {
       if (await parcial.exists()) await parcial.delete();
@@ -492,6 +567,83 @@ class Registro {
         if (previous != null) return previous;
       }
       rethrow;
+    }
+  }
+
+  void _registrarConsulta({
+    required String id,
+    required Cultivo cultivo,
+    required double score,
+    required bool positivo,
+    required String? caso,
+    required String? revisionAtendida,
+    required bool casoAbierto,
+    required bool casoCerrado,
+    required String? revisionNueva,
+    required DateTime? venceNueva,
+    required DateTime fecha,
+  }) {
+    final seguimiento = revisionAtendida != null;
+    final cp = seguimiento
+        ? (positivo ? 'CP09' : 'CP10')
+        : (positivo ? 'CP05' : 'CP06');
+    BitacoraCp.registrar(
+      cps: ['CP03', cp],
+      evento: 'consulta_guardada',
+      caso: caso,
+      estado: positivo ? 'positivo' : 'sano',
+      datos: {
+        'consulta': id,
+        'cultivo': cultivo.clave,
+        'score': score,
+        'umbral': cultivo.umbral,
+        'modelo_sha256': cultivo.sha,
+        'revision_atendida': revisionAtendida,
+        'almacenamiento': 'sqlite_local',
+      },
+    );
+    if (casoAbierto) {
+      BitacoraCp.registrar(
+          cps: const ['CP05'],
+          evento: 'caso_abierto',
+          caso: caso,
+          estado: 'activo',
+          datos: {'consulta': id, 'cultivo': cultivo.clave});
+    }
+    if (seguimiento) {
+      BitacoraCp.registrar(
+          cps: [cp],
+          evento: 'revision_atendida',
+          caso: caso,
+          estado: 'atendida',
+          datos: {'revision': revisionAtendida, 'consulta': id});
+    }
+    if (revisionNueva != null && venceNueva != null) {
+      final regla = ReglasSeguimiento.regla(cultivo);
+      BitacoraCp.registrar(
+        cps: [seguimiento ? 'CP09' : 'CP05', 'CP08'],
+        evento: 'revision_creada',
+        caso: caso,
+        estado: 'pendiente',
+        datos: {
+          'revision': revisionNueva,
+          'cultivo': cultivo.clave,
+          'creada_utc': fecha.toUtc().toIso8601String(),
+          'vence_utc': venceNueva.toUtc().toIso8601String(),
+          'vence_local': venceNueva.toLocal().toIso8601String(),
+          'regla': duracionLegible(regla),
+          'plazo_aplicado': duracionLegible(escala.aplicar(regla)),
+          'escala': escala.descripcion,
+        },
+      );
+    }
+    if (casoCerrado) {
+      BitacoraCp.registrar(
+          cps: const ['CP10'],
+          evento: 'caso_cerrado',
+          caso: caso,
+          estado: 'cerrado',
+          datos: {'consulta': id, 'historial': 'conservado'});
     }
   }
 

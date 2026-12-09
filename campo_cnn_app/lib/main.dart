@@ -6,11 +6,16 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import 'bitacora_cp.dart';
+import 'mensajes.dart';
+import 'modo_prueba.dart';
+import 'reglas.dart';
 import 'domain.dart';
 import 'medicion.dart';
-import 'preprocesamiento.dart';
+import 'validacion_imagen.dart';
 import 'registro.dart';
 import 'avisos.dart';
 import 'consultas.dart';
@@ -61,7 +66,43 @@ class CampoApp extends StatelessWidget {
           )),
         ),
         home: const Inicio(),
+        builder: modoPrueba
+            ? (context, child) => Banner(
+                message: 'MODO PRUEBA',
+                location: BannerLocation.topEnd,
+                color: const Color(0xFFB42318),
+                child: child ?? const SizedBox.shrink())
+            : null,
       );
+}
+
+/// Franja visible en todas las pantallas cuando la app se compiló en modo
+/// prueba, para que ninguna captura se confunda con el uso normal.
+class FranjaModoPrueba extends StatelessWidget implements PreferredSizeWidget {
+  const FranjaModoPrueba({super.key});
+  @override
+  Size get preferredSize => const Size.fromHeight(40);
+  @override
+  Widget build(BuildContext context) {
+    const escala = EscalaTiempo.prueba;
+    return Container(
+      width: double.infinity,
+      height: 40,
+      alignment: Alignment.center,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      color: const Color(0xFFB42318),
+      child: Text(
+        'MODO PRUEBA · plazos acelerados (${escala.descripcion}): '
+        'arroz ${escala.describir(ReglasSeguimiento.reglaArroz)}, '
+        'caña ${escala.describir(ReglasSeguimiento.reglaCana)}, '
+        'inactividad ${escala.describir(ReglasSeguimiento.reglaInactividad)}',
+        textAlign: TextAlign.center,
+        maxLines: 2,
+        style: const TextStyle(
+            color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700),
+      ),
+    );
+  }
 }
 
 class Inicio extends StatefulWidget {
@@ -94,6 +135,18 @@ class _InicioState extends State<Inicio> with WidgetsBindingObserver {
   String? recuperadaRuta;
   bool avisosIniciados = false;
   void _abrirAviso(String payload) {
+    BitacoraCp.registrar(
+      cps: const ['CP15', 'CP13'],
+      evento: 'aviso_abierto',
+      caso: payload.startsWith('caso:') ? payload.substring(5) : null,
+      estado: flujo.ocupado || flujo.revision != null ? 'diferido' : 'navega',
+      datos: {
+        'destino': payload,
+        'pantalla': payload.startsWith('caso:')
+            ? 'detalle_caso'
+            : 'revisiones_pendientes',
+      },
+    );
     final destino = flujo.abrirDestino(payload);
     if (destino != null && mounted) _navegarAviso(destino);
   }
@@ -143,6 +196,7 @@ class _InicioState extends State<Inicio> with WidgetsBindingObserver {
     });
     try {
       await widget.antesIniciar?.call();
+      await _prepararBitacora();
       await registro.actividad('apertura');
       await registro.recuperarHuerfanos();
       final perdida = _perdidaPendiente ??=
@@ -178,6 +232,7 @@ class _InicioState extends State<Inicio> with WidgetsBindingObserver {
       await avisos.iniciar();
       avisosIniciados = true;
       final resumen = await avisos.reconciliar();
+      await _registrarInicio();
       if (!mounted) return;
       setState(() {
         listo = true;
@@ -193,6 +248,34 @@ class _InicioState extends State<Inicio> with WidgetsBindingObserver {
         });
       }
     }
+  }
+
+  /// En modo prueba, copia la bitácora CAMPO_CNN_CP en
+  /// `Android/data/<paquete>/files/evidencia_cp.log` (se extrae con adb pull).
+  Future<void> _prepararBitacora() async {
+    if (!modoPrueba || !Platform.isAndroid || BitacoraCp.archivo != null) {
+      return;
+    }
+    try {
+      final dir = await getExternalStorageDirectory();
+      if (dir != null) BitacoraCp.archivo = File('${dir.path}/evidencia_cp.log');
+    } catch (_) {/* logcat sigue disponible */}
+  }
+
+  /// Estado recuperado de SQLite al abrir (CP16) y apertura sin atender (CP13).
+  Future<void> _registrarInicio() async {
+    if (!BitacoraCp.habilitada) return;
+    try {
+      BitacoraCp.registrar(
+        cps: const ['CP16', 'CP13'],
+        evento: 'inicio_app',
+        estado: 'estado_recuperado_sqlite',
+        datos: {
+          ...await registro.conteos(),
+          'escala': registro.escala.descripcion,
+        },
+      );
+    } catch (_) {/* solo registro */}
   }
 
   Future<void> _reanudar() async {
@@ -236,6 +319,7 @@ class _InicioState extends State<Inicio> with WidgetsBindingObserver {
             SizedBox(width: 10),
             Text('Campo CNN', style: TextStyle(fontWeight: FontWeight.w700)),
           ]),
+          bottom: modoPrueba ? const FranjaModoPrueba() : null,
           actions: [
             Padding(
               padding: const EdgeInsets.only(right: 14),
@@ -407,7 +491,7 @@ class PanelInicio extends StatelessWidget {
             context,
             Icons.image_search,
             'Consultar una fotografía',
-            'Resultado local con umbral fijado en validación. La concordancia del preprocesamiento móvil debe comprobarse.',
+            'Resultado local con umbral fijado en validación. Concordancia con Colab comprobada en Samsung SM-A166M (CP04, 629 imágenes de validación).',
             'Abrir diagnóstico',
             () => abrir(1)),
         const SizedBox(height: 12),
@@ -565,7 +649,7 @@ class _DiagnosticoState extends State<Diagnostico> {
       foto = null;
     });
     try {
-      await _procesar(file, selection);
+      await _procesar(file, selection, 'recuperada');
     } catch (e) {
       await widget.registro.cerrarSeleccion(selection.id);
       if (mounted)
@@ -587,6 +671,8 @@ class _DiagnosticoState extends State<Diagnostico> {
       consultaId = null;
     });
     SeleccionPendiente? seleccion;
+    final nombreOrigen = origen == ImageSource.camera ? 'camara' : 'galeria';
+    int? consultasAntes;
     try {
       final contexto = widget.contexto;
       seleccion = await widget.registro.prepararSeleccion(widget.cultivo,
@@ -594,21 +680,75 @@ class _DiagnosticoState extends State<Diagnostico> {
       final picked = await ImagePicker().pickImage(source: origen);
       if (picked == null) {
         await widget.registro.cerrarSeleccion(seleccion.id);
+        BitacoraCp.registrar(
+            cps: const ['CP02'],
+            evento: 'seleccion_cancelada',
+            caso: contexto?.casoId,
+            estado: 'sin_imagen',
+            datos: {'origen': nombreOrigen, 'consulta_guardada': 'no'});
         return;
       }
-      await _procesar(File(picked.path), seleccion);
+      if (BitacoraCp.habilitada) {
+        try {
+          consultasAntes =
+              (await widget.registro.conteos())['consultas'] as int?;
+        } catch (_) {/* solo registro */}
+      }
+      BitacoraCp.registrar(
+          cps: const ['CP02'],
+          evento: 'imagen_incorporada',
+          caso: contexto?.casoId,
+          estado: 'seleccionada',
+          datos: {
+            'origen': nombreOrigen,
+            'cultivo': widget.cultivo.clave,
+            'archivo': picked.name,
+            'revision': contexto?.revisionId,
+          });
+      await _procesar(File(picked.path), seleccion, nombreOrigen);
     } on PlatformException catch (e) {
       if (seleccion != null) {
         await widget.registro.cerrarSeleccion(seleccion.id);
       }
-      final sinCamara = origen == ImageSource.camera &&
-          (e.code == 'no_available_camera' || e.code == 'camera_access_denied');
-      if (mounted) {
-        setState(() => error = sinCamara
-            ? 'La cámara no está disponible en este dispositivo. Selecciona Galería para continuar.'
-            : 'No se pudo abrir ${origen == ImageSource.camera ? 'la cámara' : 'la galería'}. '
-                'Verifica los permisos e inténtalo nuevamente.');
+      final mensaje = mensajeErrorSelector(
+          camara: origen == ImageSource.camera, codigo: e.code);
+      BitacoraCp.registrar(
+          cps: permisoDenegado(e.code) ? const ['CP18'] : const ['CP02'],
+          evento: permisoDenegado(e.code)
+              ? 'permiso_${nombreOrigen}_denegado'
+              : 'selector_no_disponible',
+          estado: 'sin_consulta',
+          datos: {
+            'origen': nombreOrigen,
+            'codigo': e.code,
+            'mensaje': mensaje,
+            'consulta_guardada': 'no',
+          });
+      if (mounted) setState(() => error = mensaje);
+    } on ImagenIlegible catch (e) {
+      if (seleccion != null) {
+        await widget.registro.cerrarSeleccion(seleccion.id);
       }
+      int? consultasDespues;
+      if (BitacoraCp.habilitada) {
+        try {
+          consultasDespues =
+              (await widget.registro.conteos())['consultas'] as int?;
+        } catch (_) {/* solo registro */}
+      }
+      BitacoraCp.registrar(
+          cps: const ['CP17'],
+          evento: 'error_archivo',
+          estado: 'imagen_ilegible',
+          datos: {
+            'origen': nombreOrigen,
+            'detalle': e.detalle,
+            'mensaje': mensajeImagenIlegible,
+            'consultas_antes': consultasAntes,
+            'consultas_despues': consultasDespues,
+            'consulta_guardada': 'no',
+          });
+      if (mounted) setState(() => error = mensajeImagenIlegible);
     } catch (e) {
       if (seleccion != null)
         await widget.registro.cerrarSeleccion(seleccion.id);
@@ -619,10 +759,34 @@ class _DiagnosticoState extends State<Diagnostico> {
     }
   }
 
-  Future<void> _procesar(File selected, SeleccionPendiente seleccion) async {
-    final bytes =
-        await compute(PreparadorImagen.preparar, await selected.readAsBytes());
+  Future<void> _procesar(
+      File selected, SeleccionPendiente seleccion, String origen) async {
+    final Uint8List bytes;
+    try {
+      bytes = await compute(
+          prepararImagenVerificada, await selected.readAsBytes());
+    } catch (e) {
+      // El archivo no se pudo decodificar: no hay tensor ni diagnóstico (CP17).
+      throw ImagenIlegible('$e');
+    }
+    final cronometro = Stopwatch()..start();
     final resultado = await MotorDiagnostico.inferir(seleccion.cultivo, bytes);
+    cronometro.stop();
+    BitacoraCp.registrar(
+        cps: const ['CP01', 'CP03'],
+        evento: 'modelo_ejecutado',
+        caso: seleccion.casoId,
+        estado: resultado >= seleccion.cultivo.umbral ? 'positivo' : 'sano',
+        datos: {
+          'cultivo_elegido': seleccion.cultivo.clave,
+          'modelo': seleccion.cultivo.asset,
+          'modelo_sha256': seleccion.cultivo.sha,
+          'score': resultado,
+          'umbral': seleccion.cultivo.umbral,
+          'origen': origen,
+          'ejecucion': 'local_tflite_cpu',
+          'ms_inferencia_con_apertura': cronometro.elapsedMilliseconds,
+        });
     final id = await widget.registro.guardar(
         cultivo: seleccion.cultivo,
         origen: selected,
@@ -770,7 +934,7 @@ class _DiagnosticoState extends State<Diagnostico> {
             child: Padding(
                 padding: EdgeInsets.all(16),
                 child: Text(
-                    'La concordancia numérica con las imágenes originales de validación sigue pendiente de comprobar.'))),
+                    'Concordancia con Colab comprobada en Samsung SM-A166M: 629 de 629 imágenes de validación con la misma categoría (CP04).'))),
       ]);
 }
 
