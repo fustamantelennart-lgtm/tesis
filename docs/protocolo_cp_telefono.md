@@ -1,8 +1,8 @@
-# Protocolo de ejecución de CP01–CP18 en el Samsung SM-A166M
+# Protocolo de ejecución de CP01–CP18 en un teléfono Android
 
-Este protocolo ejecuta en el teléfono físico los casos de prueba de la Tabla IX y guarda evidencia verificable de cada uno en `evidencia/cp_telefono/CPxx/`. Lo automatiza [`scripts/ejecutar_cp.ps1`](../scripts/ejecutar_cp.ps1): el script prepara el teléfono, toma capturas, graba video, guarda logcat y `dumpsys`, y se detiene cada vez que hace falta tocar la pantalla.
+Este protocolo ejecuta en un teléfono físico los casos de prueba de la Tabla IX y guarda evidencia verificable de cada uno en `evidencia/cp_telefono/CPxx/`. Lo automatiza [`scripts/ejecutar_cp.ps1`](../scripts/ejecutar_cp.ps1): el script prepara el teléfono, toma capturas, graba video, guarda logcat y `dumpsys`, y se detiene cada vez que hace falta tocar la pantalla.
 
-CP04 no se repite. Su evidencia completa está en [`evidencia/cp04_4_samsung_pasa/`](../evidencia/cp04_4_samsung_pasa/INFORME_CP04_SAMSUNG.md).
+CP04 no se repite. Su evidencia completa, obtenida en un Samsung SM-A166M con Android 15, está en [`evidencia/cp04_4_samsung_pasa/`](../evidencia/cp04_4_samsung_pasa/INFORME_CP04_SAMSUNG.md). Si los demás CP se ejecutan en otro teléfono, la tesis debe nombrar los dos dispositivos; `generar_resumen.py` lo hace automáticamente.
 
 ## Reglas de la evidencia
 
@@ -15,12 +15,12 @@ CP04 no se repite. Su evidencia completa está en [`evidencia/cp04_4_samsung_pas
 
 | Condición | Valor |
 |---|---|
-| Teléfono | Samsung SM-A166M, Android 15 |
+| Teléfono | Cualquier Android **13 o superior** (el permiso de notificaciones de CP18 existe desde Android 13). El script muestra modelo y versión al conectar y advierte si la versión es menor. Modelo, versión y compilación quedan en cada `dispositivo.txt`. |
 | Aplicación | Variante de prueba `com.example.campo_cnn.prueba` («Campo CNN PRUEBA»), compilación debug con `--dart-define=MODO_PRUEBA=true`. Se instala aparte: no toca la app normal `com.example.campo_cnn` ni la de CP04. |
 | Plazos | **Acelerados**: 1 día de la regla = 1 minuto. Arroz 72 h → 3 min, caña 7 d → 7 min, inactividad 7 d → 7 min. Las reglas del agente no cambian; sin el flag los plazos son 72 h, 7 d y 7 d (prueba automatizada en `test/modo_prueba_test.dart`). Toda pantalla muestra la franja roja «MODO PRUEBA» y los avisos llevan el título «Campo CNN · MODO PRUEBA». |
 | Alarmas | Inexactas (`inexactAllowWhileIdle`), igual que en producción. Android puede publicar el aviso algunos minutos después del plazo; el script mide y registra ese retraso. |
 | Pantalla | Siempre encendida mientras carga por USB (`svc power stayon usb`), para que Doze no difiera las alarmas durante esperas de minutos. Se restaura al final. |
-| Sin conexión (CP03) | Modo avión activado por adb durante las primeras consultas. La compilación debug incluye el permiso `INTERNET` (Flutter lo usa para depurar; la release no lo tiene); la evidencia de CP03 es el modo avión activo (`airplane_mode_on=1`). |
+| Sin conexión (CP03) | Modo avión activado por adb durante las primeras consultas. Si el teléfono no acepta el comando, el script pide activarlo a mano y comprueba `airplane_mode_on=1`. La compilación debug incluye el permiso `INTERNET` (Flutter lo usa para depurar; la release no lo tiene); la evidencia de CP03 es el modo avión activo (`airplane_mode_on=1`). |
 | Fotografías | Cinco fotografías de validación de CP04, verificadas por SHA-256 ([`scripts/cp_telefono/fotos_prueba.csv`](../scripts/cp_telefono/fotos_prueba.csv)). |
 | Registro | Cada evento del agente escribe una línea en logcat con la etiqueta `CAMPO_CNN_CP` (fecha UTC y local, CP, evento, caso, estado y datos). En modo prueba se copia en `Android/data/com.example.campo_cnn.prueba/files/evidencia_cp.log`. |
 
@@ -45,7 +45,7 @@ La app no puede observar por sí misma que Android mostró un aviso. La publicac
 ## Preparación (una vez)
 
 1. En la PC: Flutter 3.44.6, adb y Python 3 (`py -3`). Repositorio en el commit que se va a probar, sin cambios pendientes en `campo_cnn_app/lib`.
-2. Copiar a `evidencia/cp_telefono/fotos_prueba/` (no se versiona) las cinco fotografías de validación, con estos nombres:
+2. Las cinco fotografías de validación deben estar en `evidencia/cp_telefono/fotos_prueba/` (no se versiona) con estos nombres. Ya se copiaron el 09-12-2026, con el SHA-256 verificado:
 
    | Nombre | Fotografía de validación | Resultado esperado (CP04 en Samsung) | Uso |
    |---|---|---|---|
@@ -55,7 +55,7 @@ La app no puede observar por sí misma que Android mostró un aviso. La publicac
    | `cana_positiva.jpg` | `cana/val/roya/test_cana_roya_0019.jpg` | Roya, 1,0 | CP15 |
    | `cana_sana.jpg` | `cana/val/sano/train_cana_sano_0559.JPG` | Sano, 5,3 × 10⁻⁸ | CP01, CP06 |
 
-   La puntuación que muestra la app debe coincidir con la de CP04 en el mismo teléfono; eso sirve además de control cruzado de CP01.
+   La puntuación que muestra la app debe coincidir con la de CP04, con la misma categoría. En otro teléfono puede variar en los últimos decimales (CP04 midió diferencias del orden de 10⁻⁷). Sirve además de control cruzado de CP01.
 3. Teléfono conectado por USB con depuración activada y autorizada (`adb devices` muestra `device`). Batería por encima del 50 %.
 4. Desde la raíz del repositorio:
 
@@ -136,7 +136,7 @@ adb shell pm revoke $p android.permission.CAMERA
 .\scripts\ejecutar_cp.ps1 -Integracion
 ```
 
-Ejecuta `integration_test/agente_cp_test.dart` en el teléfono con SQLite real del dispositivo, en una base temporal propia, y un programador de avisos falso. Cubre CP05, CP06, CP09, CP10, CP13, CP16 y CP17 y deja la salida en `evidencia/cp_telefono/integracion/`. Complementa la evidencia visual; no la reemplaza. Va al final porque `flutter test` reinstala la variante de prueba.
+Ejecuta `integration_test/agente_cp_test.dart` en el teléfono con SQLite real del dispositivo, en una base temporal propia, y un programador de avisos falso. Cubre CP05, CP06, CP09, CP10, CP13, CP16 y CP17 y deja la salida en `evidencia/cp_telefono/integracion/`. Complementa la evidencia visual; no la reemplaza. Va al final porque `flutter test` reinstala la variante de prueba. El script le pasa `--no-uninstall`: sin esa opción, al terminar, `flutter test` desinstala la app normal `com.example.campo_cnn` y borra sus datos (ver [hallazgos.md](hallazgos.md)). No ejecutes `flutter test integration_test/...` a mano en el teléfono sin `--no-uninstall`.
 
 ## Al terminar
 
@@ -178,10 +178,10 @@ adb devices                                   # p. ej. emulator-5554 (LDPlayer)
 .\scripts\ejecutar_cp.ps1 -Ensayo -Serial emulator-5554 -Restaurar
 ```
 
-El emulador no reproduce la gestión de batería ni el retraso de las alarmas del Samsung, y su cámara es virtual.
+El emulador no reproduce la gestión de batería ni el retraso de las alarmas de un teléfono real, y su cámara es virtual.
 
 ## Si algo falla
 
-- **No llega un aviso en el margen de 15 minutos:** el script registra `[REVISAR]` y continúa. Antes de concluir, revisar en Ajustes → Aplicaciones → Campo CNN PRUEBA → Batería que no esté en «Restringida», y `dumpsys alarm`. Si la causa es del agente, el CP es «No cumple»; si es del sistema, se documenta la causa y se puede repetir.
+- **No llega un aviso en el margen de 15 minutos:** el script registra `[REVISAR]` y continúa. Antes de concluir, revisar en Ajustes → Aplicaciones → Campo CNN PRUEBA → Batería que no esté en «Restringida», y `dumpsys alarm`. Si la causa es del agente, el CP es «No cumple»; si es del sistema, se documenta la causa y se puede repetir. En Xiaomi, Huawei, Oppo o Vivo, antes de la sesión hay que permitir el **inicio automático** de «Campo CNN PRUEBA» y poner su batería en «Sin restricciones»: esas capas de fabricante detienen las alarmas de las apps en segundo plano.
 - **El selector no muestra los archivos de CP17:** usar Explorar/Archivos en el selector de Android, o volver a ejecutar `-Preparar`, que pide a Android indexar las imágenes.
 - **Se interrumpió la sesión:** los CP terminados ya tienen su carpeta. Para los encadenados (CP07–CP14), repetir la sesión desde el principio con `-Preparar` (aceptando borrar los datos de la app de prueba) y `-Sesion`. La evidencia anterior se conserva con sufijo `_anterior_`.

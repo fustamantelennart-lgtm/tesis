@@ -219,10 +219,13 @@ def generar(evidencia, raiz_repo):
         no_cumple = [f['cp'] for f in filas if f['resultado'] == 'No cumple']
         frase_falla = (f" No cumplieron {', '.join(no_cumple)}; las causas se detallan en la tabla de resultados.") if no_cumple else ''
         frase_no_ej = (f' {no_ejecutados} escenario(s) no se ejecutaron y no se incluyeron en el cálculo.') if no_ejecutados else ''
+        frase_cp04 = ('CP04 se tomó de la ejecución previa en el mismo teléfono. '
+                      if 'SM-A166M' in cond['modelo'] else
+                      'CP04 se tomó de la ejecución previa en un Samsung SM-A166M con Android 15 (18–19-11-2026). ')
         r.append(
-            f"Los casos de prueba CP01–CP18 se ejecutaron en un teléfono {cond['modelo']} con Android {cond['android']} "
+            f"Los casos de prueba CP01–CP03 y CP05–CP18 se ejecutaron en un teléfono {cond['modelo']} con Android {cond['android']} "
             f"({', '.join(cond['fechas'])}), con la versión {', '.join(c[:7] for c in cond['commits'])} de la aplicación. "
-            'CP04 se tomó de la ejecución previa en el mismo teléfono. Para observar los plazos sin esperar días reales, '
+            f'{frase_cp04}Para observar los plazos sin esperar días reales, '
             'la aplicación se compiló en un modo de prueba que aplicó las mismas reglas con una unidad de tiempo acelerada '
             '(1 día = 1 minuto). La recepción de los avisos se verificó con el panel de notificaciones y con los registros '
             f'del sistema. Cumplieron {cumplidos} de {ejecutados} escenarios ejecutados, con un cumplimiento funcional de '

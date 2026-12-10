@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-  Ejecuta CP01–CP18 en el Samsung SM-A166M y guarda la evidencia en
+  Ejecuta CP01–CP18 en un celular Android 13 o superior y guarda la evidencia en
   evidencia/cp_telefono/CPxx/.
 
 .DESCRIPTION
@@ -66,6 +66,7 @@ $script:VideoTel = $null
 $script:VideoCp = $null
 $script:AdbCodigo = 0
 $script:Cps = @{}
+$script:TelefonoAnunciado = $false
 
 # ---------------------------------------------------------------- adb ------
 
@@ -93,14 +94,24 @@ function Get-HoraTelefono {
 function Test-Telefono {
   $estado = (Invoke-Adb get-state) | Select-Object -First 1
   if ($estado -ne 'device') {
-    throw "No hay un teléfono autorizado por adb (estado: '$estado'). Conecta el Samsung por USB y acepta la depuración."
+    throw "No hay un teléfono autorizado por adb (estado: '$estado'). Conecta el celular por USB y acepta la depuración."
   }
   $modelo = ((Invoke-Adb shell getprop ro.product.model) | Select-Object -First 1).Trim()
+  $version = ((Invoke-Adb shell getprop ro.build.version.release) | Select-Object -First 1).Trim()
+  $sdk = 0
+  [void][int]::TryParse(((Invoke-Adb shell getprop ro.build.version.sdk) | Select-Object -First 1).Trim(), [ref]$sdk)
   if ($Ensayo) {
     Write-Host "ENSAYO en '$modelo': la salida va a $Salida y no es evidencia de la tesis." -ForegroundColor Yellow
-  } elseif ($modelo -notlike '*SM-A166M*') {
-    Write-Warning "El teléfono conectado es '$modelo', no SM-A166M."
-    if ((Read-Host '¿Continuar de todos modos? [s/N]') -ne 's') { throw 'Cancelado.' }
+  }
+  if (-not $script:TelefonoAnunciado) {
+    Write-Host "Celular: $modelo, Android $version (API $sdk)"
+    $script:TelefonoAnunciado = $true
+    # CP18 revoca POST_NOTIFICATIONS, que existe desde Android 13 (API 33);
+    # el modo avión por adb (cmd connectivity) existe desde Android 11 (API 30).
+    if ($sdk -lt 33) {
+      Write-Warning "Android $version es anterior a Android 13: CP18 no se puede probar (no existe el permiso de notificaciones) y la prueba de la tesis exige Android 13 o superior."
+      if ((Read-Host '¿Continuar de todos modos? [s/N]') -ne 's') { throw 'Cancelado.' }
+    }
   }
   return $modelo
 }
@@ -465,6 +476,11 @@ function Invoke-CP03Inicio {
   Invoke-Adb shell cmd connectivity airplane-mode enable | Out-Null
   Start-Sleep -Seconds 3
   $avion = ((Invoke-Adb shell settings get global airplane_mode_on) -join '').Trim()
+  if ($avion -ne '1') {
+    # Algunos celulares no aceptan el modo avión por adb.
+    Wait-Operador 'Activa el MODO AVIÓN a mano desde el panel rápido del celular.'
+    $avion = ((Invoke-Adb shell settings get global airplane_mode_on) -join '').Trim()
+  }
   "airplane_mode_on=$avion`nfecha_telefono=$((Invoke-Adb shell date) -join ' ')" |
     Out-File -LiteralPath (Join-Path $script:Cps['CP03'].Carpeta 'modo_avion.txt') -Encoding utf8
   Add-Verif 'CP03' ($avion -eq '1') "Modo avión activo antes de las consultas (airplane_mode_on=$avion)"
@@ -481,6 +497,10 @@ function Invoke-CP03Fin {
   Test-Evento 'CP03' 'evento=consulta_guardada .*almacenamiento=sqlite_local' 'Consulta registrada en SQLite local' 2 | Out-Null
   Stop-Cp 'CP03'
   Invoke-Adb shell cmd connectivity airplane-mode disable | Out-Null
+  Start-Sleep -Seconds 2
+  if (((Invoke-Adb shell settings get global airplane_mode_on) -join '').Trim() -eq '1') {
+    Wait-Operador 'Desactiva el modo avión a mano desde el panel rápido del celular.'
+  }
 }
 
 function Invoke-CP06 {

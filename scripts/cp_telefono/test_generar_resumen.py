@@ -66,6 +66,21 @@ class GeneradorResumen(unittest.TestCase):
         self.assertIn('CP07: 89 s', resumen)
         self.assertIn('SM-A166M con Android 15', resumen)
         self.assertIn('evidencia/cp04_4_samsung_pasa/INFORME_CP04_SAMSUNG.md', resumen)
+        self.assertIn('CP04 se tomó de la ejecución previa en el mismo teléfono', resumen)
+
+    def test_otro_telefono_atribuye_cp04_al_samsung(self):
+        for cp, *_ in gr.TABLA_IX:
+            if cp != 'CP04':
+                self.carpeta(cp)
+                (self.ev / cp / 'dispositivo.txt').write_text(
+                    'fecha_pc=2026-12-20T10:00:00\nro.product.model=Pixel 7\n'
+                    'ro.build.version.release=14\ncommit_app=abcdef1234\n', encoding='utf-8')
+        self.veredictos([(cp, 'Cumple', '') for cp, *_ in gr.TABLA_IX])
+        gr.generar(self.ev, self.raiz)
+        resumen = (self.ev / 'RESUMEN_CP.md').read_text(encoding='utf-8')
+        self.assertIn('Pixel 7 con Android 14', resumen)
+        self.assertIn('CP04 se tomó de la ejecución previa en un Samsung SM-A166M', resumen)
+        self.assertNotIn('mismo teléfono', resumen)
 
     def test_cumple_sin_evidencia_se_rechaza(self):
         self.veredictos([('CP05', 'Cumple', '')])
