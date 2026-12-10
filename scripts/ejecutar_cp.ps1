@@ -58,6 +58,17 @@ $DirCp17Tel = '/sdcard/Pictures/CampoCNN_CP17'
 $LogAppTel = "/sdcard/Android/data/$Paquete/files/evidencia_cp.log"
 $Apk = Join-Path $App 'build\app\outputs\flutter-apk\app-debug.apk'
 
+# SDK de Android en cualquier PC: ANDROID_HOME, ANDROID_SDK_ROOT o la ruta
+# por defecto de Android Studio. adb se toma de platform-tools si no está en PATH.
+$SdkAndroid = @($env:ANDROID_HOME, $env:ANDROID_SDK_ROOT, (Join-Path $env:LOCALAPPDATA 'Android\Sdk')) |
+  Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
+if (-not (Get-Command adb -ErrorAction SilentlyContinue) -and $SdkAndroid) {
+  $env:PATH = (Join-Path $SdkAndroid 'platform-tools') + ';' + $env:PATH
+}
+if (-not (Get-Command adb -ErrorAction SilentlyContinue)) {
+  throw 'No se encontró adb. Instala Android SDK Platform-Tools o define ANDROID_HOME.'
+}
+
 $script:SesionDir = $null
 $script:ProcLog = $null
 $script:ProcEventos = $null
@@ -408,8 +419,8 @@ function Invoke-Preparar {
       if ($LASTEXITCODE -ne 0) { throw 'Falló la compilación de la variante de prueba.' }
     } finally { Pop-Location }
   }
-  $aapt = Get-ChildItem "$env:LOCALAPPDATA\Android\Sdk\build-tools" -Directory |
-    Sort-Object Name | Select-Object -Last 1
+  $aapt = Get-ChildItem (Join-Path $SdkAndroid 'build-tools') -Directory |
+    Sort-Object { try { [version]$_.Name } catch { [version]'0.0' } } | Select-Object -Last 1
   $badging = & (Join-Path $aapt.FullName 'aapt.exe') dump badging $Apk | Select-Object -First 1
   if ($badging -notmatch "name='$([regex]::Escape($Paquete))'") {
     throw "El APK no es la variante de prueba ($badging). No se instala."
