@@ -144,7 +144,27 @@ Ejecuta `integration_test/agente_cp_test.dart` en el teléfono con SQLite real d
 .\scripts\ejecutar_cp.ps1 -Restaurar
 ```
 
-Desactiva el modo avión, devuelve la pantalla a su comportamiento normal y concede de nuevo los permisos de la app de prueba. Después, la revisión de cada carpeta alimenta `evidencia/cp_telefono/RESUMEN_CP.md` y [`trazabilidad_cp.md`](trazabilidad_cp.md). Ahí se calcula el cumplimiento funcional (ecuación 11 de la tesis) como escenarios cumplidos / escenarios ejecutados × 100.
+Desactiva el modo avión, devuelve la pantalla a su comportamiento normal y concede de nuevo los permisos de la app de prueba.
+
+Después:
+
+1. Revisar cada carpeta `CPxx/` contra la columna «Cumple si» y anotar el veredicto en `evidencia/cp_telefono/veredictos.csv`:
+
+   ```csv
+   cp,resultado,observacion
+   CP04,Cumple,Evidencia previa: 629/629 en Samsung
+   CP07,Cumple,Publicado 74 s después del plazo acelerado
+   ```
+
+   `resultado` es `Cumple`, `No cumple` o `No ejecutado`. Un CP sin fila queda «Pendiente de revisión».
+2. Generar el resumen:
+
+   ```powershell
+   py -3 -I scripts\cp_telefono\generar_resumen.py
+   ```
+
+   Escribe `evidencia/cp_telefono/RESUMEN_CP.md` con la tabla de los 18 CP, las rutas de la evidencia, la condición de la prueba (teléfono, Android, fechas, commit, SHA del APK, plazos acelerados), el cumplimiento funcional (ecuación 11: cumplidos / ejecutados × 100), el retraso observado de los avisos y el párrafo para Resultados. También escribe `tabla_trazabilidad.md` para [`trazabilidad_cp.md`](trazabilidad_cp.md). El generador rechaza un «Cumple» sin carpeta de evidencia y no calcula el porcentaje mientras queden CP pendientes.
+3. Elegir las figuras de [figuras_cp_telefono.md](figuras_cp_telefono.md).
 
 ## Si algo falla
 

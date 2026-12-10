@@ -16,6 +16,17 @@ Observaciones para la ejecución, sin cambio de código:
 - Las alarmas son inexactas, como en producción. El aviso puede publicarse algunos minutos después del plazo; el protocolo registra el retraso observado.
 - La app no puede saber sola que Android publicó un aviso. La publicación se acredita con `dumpsys notification` y el evento del sistema `notification_enqueue`.
 
+### Cifras de CP04 citadas en la tesis
+
+La tesis dice que CP04 se evaluó con 631 imágenes de **prueba** (219 de arroz y 412 de caña) y una diferencia máxima de 1,788 × 10⁻⁷. La evidencia del repositorio corresponde a 629 imágenes de **validación** (217 de arroz y 412 de caña). `py -3 -I scripts/cp_telefono/maximos_cp04.py` recalcula las diferencias desde los archivos de `evidencia/cp04_4_samsung_pasa/`, sin modificarlos:
+
+| Fase | Arroz | Caña | Global |
+|---|---|---|---|
+| A: tensores de Colab en los dos ejecutores de la app | 1,192 × 10⁻⁷ | 1,788 × 10⁻⁷ | **1,788 × 10⁻⁷** |
+| B: fotografías originales preparadas por la app | 5,96 × 10⁻⁷ | 2,38 × 10⁻⁷ | 5,96 × 10⁻⁷ |
+
+En las dos fases, 0 puntuaciones quedaron fuera de tolerancia y 0 imágenes cambiaron de categoría. El 1,788 × 10⁻⁷ de la tesis es el máximo de la fase A sobre las 629 imágenes de validación, no un resultado sobre el conjunto de prueba. Ni el repositorio ni su historial de git contienen una ejecución de CP04 sobre las 631 imágenes de prueba; la única ruta que usa la partición de prueba es la de medición (`.cbm`), y sus resultados no están en el repositorio. Queda por decidir entre ejecutar CP04 sobre las 631 imágenes de prueba o corregir el texto de la tesis para que cite las 629 de validación y las dos fases.
+
 ## Contraste CP04 corregido en Samsung (18–19-11-2026)
 
 El fallo anterior de LDPlayer se investigó por etapas. La prueba independiente con Pillow 11.3.0 cubrió orientaciones EXIF 1–8 y mostró el riesgo de aplicar la orientación dos veces; la verificación local de las 629 imágenes encontró RGB coincidente con Pillow tras la corrección del decodificador. La ejecución posterior en Samsung SM-A166M separó tensores de Colab directos en ambos motores (fase A) y preprocesamiento desde originales (fase B). Ambas fases cubrieron 217 arroz y 412 caña con 0 errores, 0 incumplimientos de score y 0 diferencias de categoría. El tensor no es idéntico bit a bit: su mayor diferencia absoluta fue 9,983778 × 10⁻⁶ en arroz y 5,960464 × 10⁻⁷ en caña; estas métricas no se usaron como criterio obligatorio. La fase B reanudó 394 checkpoints tras una desconexión USB. [Informe y evidencias Samsung](../evidencia/cp04_4_samsung_pasa/INFORME_CP04_SAMSUNG.md). La aprobación formal de CP04 sigue sujeta a revisión de esta evidencia; el comparador no la marca automáticamente. El hallazgo de LDPlayer abajo se conserva como registro de la versión anterior.

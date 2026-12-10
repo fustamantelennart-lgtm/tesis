@@ -8,6 +8,8 @@ Se auditó el código contra la Tabla IX. Antes de esta revisión solo CP04 ten�
 - **Bitácora `CAMPO_CNN_CP`**: una línea en logcat por evento del agente, con fecha, CP, caso y estado.
 - **Correcciones** de CP18 (mensaje de cámara denegada) y CP17 (JPEG truncado), descritas en [hallazgos.md](hallazgos.md). También se actualizaron los textos de Inicio y Diagnóstico que seguían diciendo que la concordancia estaba pendiente.
 - **Script y protocolo**: [`scripts/ejecutar_cp.ps1`](../scripts/ejecutar_cp.ps1) y [protocolo_cp_telefono.md](protocolo_cp_telefono.md); prueba de integración opcional `integration_test/agente_cp_test.dart`.
+- **Resumen y figuras**: `scripts/cp_telefono/generar_resumen.py` construye `evidencia/cp_telefono/RESUMEN_CP.md` y la tabla de trazabilidad a partir de las carpetas de evidencia y de `veredictos.csv`, y calcula la ecuación 11 solo cuando no quedan CP pendientes (4 pruebas Python). [figuras_cp_telefono.md](figuras_cp_telefono.md) propone las capturas para la tesis.
+- **Cifras de CP04**: `scripts/cp_telefono/maximos_cp04.py` muestra que el 1,788 × 10⁻⁷ de la tesis es la fase A sobre 629 imágenes de validación, no sobre 631 de prueba ([hallazgos.md](hallazgos.md)).
 
 Verificación en Windows: `flutter analyze` sin incidencias nuevas (15 avisos de estilo previos); `flutter test` con **89 pruebas aprobadas y 1 omitida** (69 anteriores y 20 nuevas). Compilaron la variante de prueba (`com.example.campo_cnn.prueba`, «Campo CNN PRUEBA») y la normal (`com.example.campo_cnn`, sin cambios de paquete). **Todavía no se ejecutó ningún CP de esta preparación en el teléfono**; CP01–CP03 y CP05–CP18 siguen pendientes de evidencia física.
 
