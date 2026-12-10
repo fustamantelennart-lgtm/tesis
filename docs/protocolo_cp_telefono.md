@@ -166,6 +166,20 @@ Después:
    Escribe `evidencia/cp_telefono/RESUMEN_CP.md` con la tabla de los 18 CP, las rutas de la evidencia, la condición de la prueba (teléfono, Android, fechas, commit, SHA del APK, plazos acelerados), el cumplimiento funcional (ecuación 11: cumplidos / ejecutados × 100), el retraso observado de los avisos y el párrafo para Resultados. También escribe `tabla_trazabilidad.md` para [`trazabilidad_cp.md`](trazabilidad_cp.md). El generador rechaza un «Cumple» sin carpeta de evidencia y no calcula el porcentaje mientras queden CP pendientes.
 3. Elegir las figuras de [figuras_cp_telefono.md](figuras_cp_telefono.md).
 
+## Ensayo en emulador (sin el teléfono)
+
+Sirve para encontrar fallos de la app o del script antes de la sesión real. **No produce evidencia de la tesis.** Con `-Ensayo`, todo se guarda en `evidencia/ensayo_emulador/` (fuera de git) y cada `dispositivo.txt` lleva la marca `ENSAYO=si`. No se escribe nada en `evidencia/cp_telefono/`, y `generar_resumen.py` no lee esa carpeta. Además, `-Preparar` borra sin preguntar los datos de la app de prueba en el emulador.
+
+```powershell
+adb devices                                   # p. ej. emulator-5554 (LDPlayer)
+.\scripts\ejecutar_cp.ps1 -Ensayo -Serial emulator-5554 -Preparar
+.\scripts\ejecutar_cp.ps1 -Ensayo -Serial emulator-5554 -Sesion
+.\scripts\ejecutar_cp.ps1 -Ensayo -Serial emulator-5554 -Integracion
+.\scripts\ejecutar_cp.ps1 -Ensayo -Serial emulator-5554 -Restaurar
+```
+
+El emulador no reproduce la gestión de batería ni el retraso de las alarmas del Samsung, y su cámara es virtual.
+
 ## Si algo falla
 
 - **No llega un aviso en el margen de 15 minutos:** el script registra `[REVISAR]` y continúa. Antes de concluir, revisar en Ajustes → Aplicaciones → Campo CNN PRUEBA → Batería que no esté en «Restringida», y `dumpsys alarm`. Si la causa es del agente, el CP es «No cumple»; si es del sistema, se documenta la causa y se puede repetir.

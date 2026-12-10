@@ -19,3 +19,4 @@ desktop.ini
 # Fotografias de validacion copiadas para los CP en telefono (no se versionan,
 # como el resto de las fotografias; ver scripts/cp_telefono/fotos_prueba.csv).
 /evidencia/cp_telefono/fotos_prueba/
+/evidencia/ensayo_emulador/

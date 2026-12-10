@@ -16,6 +16,12 @@ Observaciones para la ejecución, sin cambio de código:
 - Las alarmas son inexactas, como en producción. El aviso puede publicarse algunos minutos después del plazo; el protocolo registra el retraso observado.
 - La app no puede saber sola que Android publicó un aviso. La publicación se acredita con `dumpsys notification` y el evento del sistema `notification_enqueue`.
 
+### Ensayo en LDPlayer: `flutter test` desinstaló la app normal
+
+En el ensayo en LDPlayer (Android 14), la prueba de integración `agente_cp_test.dart` pasó: CP05, CP06, CP09, CP10, CP13, CP16 y CP17, con los eventos `CAMPO_CNN_CP` en el logcat real. Al terminar, `flutter test` desinstaló `com.example.campo_cnn`, la app normal, y no la de prueba. El logcat registra `PACKAGE_FULLY_REMOVED for com.example.campo_cnn` a las 21:10:41, un minuto después de terminar las pruebas. La causa es que la herramienta de Flutter calcula el paquete sin el sufijo `.prueba`. Con la app se borró su almacenamiento externo en el emulador: la copia de las fotografías de entrada de CP04 que se había usado en LDPlayer. La evidencia de CP04 del repositorio (`evidencia/cp04_*`) no se tocó, y las cinco fotografías de prueba se habían copiado antes, con su SHA verificado.
+
+En el Samsung habría borrado la app normal y sus datos de CP04. `-Integracion` ahora pasa `--no-uninstall` y comprueba que la app normal siga instalada antes y después de la prueba.
+
 ### Cifras de CP04 citadas en la tesis
 
 La tesis dice que CP04 se evaluó con 631 imágenes de **prueba** (219 de arroz y 412 de caña) y una diferencia máxima de 1,788 × 10⁻⁷. La evidencia del repositorio corresponde a 629 imágenes de **validación** (217 de arroz y 412 de caña). `py -3 -I scripts/cp_telefono/maximos_cp04.py` recalcula las diferencias desde los archivos de `evidencia/cp04_4_samsung_pasa/`, sin modificarlos:

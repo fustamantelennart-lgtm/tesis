@@ -21,6 +21,8 @@
   .\scripts\ejecutar_cp.ps1 -Cp CP17,CP18  # casos sueltos
   .\scripts\ejecutar_cp.ps1 -Integracion   # prueba de integración opcional
   .\scripts\ejecutar_cp.ps1 -Restaurar     # modo avión, pantalla y permisos
+  .\scripts\ejecutar_cp.ps1 -Ensayo -Serial emulator-5554 -Sesion
+                                           # ensayo en emulador (no es evidencia)
 #>
 [CmdletBinding()]
 param(
@@ -30,7 +32,10 @@ param(
   [switch]$Integracion,
   [switch]$Restaurar,
   [switch]$SinCompilar,
-  [string]$Serial = ''
+  [string]$Serial = '',
+  # Ensayo en emulador: guarda en evidencia\ensayo_emulador (fuera de git),
+  # nunca en evidencia\cp_telefono. No es evidencia de la tesis.
+  [switch]$Ensayo
 )
 
 $ErrorActionPreference = 'Continue'
@@ -40,8 +45,8 @@ Set-StrictMode -Version 2.0
 
 $Raiz = Split-Path -Parent $PSScriptRoot
 $App = Join-Path $Raiz 'campo_cnn_app'
-$Salida = Join-Path $Raiz 'evidencia\cp_telefono'
-$Fotos = Join-Path $Salida 'fotos_prueba'
+$Fotos = Join-Path $Raiz 'evidencia\cp_telefono\fotos_prueba'
+$Salida = if ($Ensayo) { Join-Path $Raiz 'evidencia\ensayo_emulador' } else { Join-Path $Raiz 'evidencia\cp_telefono' }
 $ManifiestoFotos = Join-Path $PSScriptRoot 'cp_telefono\fotos_prueba.csv'
 $ContarSqlite = Join-Path $PSScriptRoot 'cp_telefono\contar_sqlite.py'
 $Paquete = 'com.example.campo_cnn.prueba'
@@ -91,7 +96,9 @@ function Test-Telefono {
     throw "No hay un teléfono autorizado por adb (estado: '$estado'). Conecta el Samsung por USB y acepta la depuración."
   }
   $modelo = ((Invoke-Adb shell getprop ro.product.model) | Select-Object -First 1).Trim()
-  if ($modelo -notlike '*SM-A166M*') {
+  if ($Ensayo) {
+    Write-Host "ENSAYO en '$modelo': la salida va a $Salida y no es evidencia de la tesis." -ForegroundColor Yellow
+  } elseif ($modelo -notlike '*SM-A166M*') {
     Write-Warning "El teléfono conectado es '$modelo', no SM-A166M."
     if ((Read-Host '¿Continuar de todos modos? [s/N]') -ne 's') { throw 'Cancelado.' }
   }
@@ -116,6 +123,7 @@ function New-Carpeta([string]$ruta) {
 function Save-Dispositivo([string]$carpeta) {
   $f = Join-Path $carpeta 'dispositivo.txt'
   $l = @()
+  if ($Ensayo) { $l += 'ENSAYO=si (emulador; no es evidencia de la tesis)' }
   $l += "fecha_pc=$(Get-Date -Format o)"
   $l += "fecha_telefono=$((Invoke-Adb shell date) -join ' ')"
   $l += "zona_horaria=$((Invoke-Adb shell getprop persist.sys.timezone) -join ' ')"
@@ -405,7 +413,7 @@ function Invoke-Preparar {
   $normal = ((Invoke-Adb shell pm list packages $PaqueteNormal) -join ' ')
   Write-Host "App normal ($PaqueteNormal): $(if ($normal -match "package:$([regex]::Escape($PaqueteNormal))(\s|$)") { 'instalada, no se toca' } else { 'no instalada' })"
 
-  if ((Read-Host "¿Borrar los datos SOLO de la app de prueba ($Paquete) para empezar de cero? [s/N]") -eq 's') {
+  if ($Ensayo -or (Read-Host "¿Borrar los datos SOLO de la app de prueba ($Paquete) para empezar de cero? [s/N]") -eq 's') {
     Invoke-Adb shell pm clear $Paquete | Write-Host
   }
 
@@ -796,12 +804,23 @@ function Invoke-Integracion {
   New-Carpeta $carpeta
   Save-Dispositivo $carpeta
   $dispositivo = if ($script:Serial) { $script:Serial } else { ((Invoke-Adb get-serialno) -join '').Trim() }
+  $patronNormal = "package:$([regex]::Escape($PaqueteNormal))(\s|$)"
+  $normalAntes = ((Invoke-Adb shell pm list packages $PaqueteNormal) -join "`n") -match $patronNormal
   Push-Location $App
   try {
-    & flutter test integration_test/agente_cp_test.dart -d $dispositivo --dart-define=MODO_PRUEBA=true 2>&1 |
+    # --no-uninstall es obligatorio: al terminar, flutter test desinstala el
+    # paquete que calcula sin el sufijo .prueba, es decir, la app normal
+    # com.example.campo_cnn con sus datos (ocurrió en el ensayo en LDPlayer).
+    & flutter test integration_test/agente_cp_test.dart -d $dispositivo --dart-define=MODO_PRUEBA=true --no-uninstall 2>&1 |
       ForEach-Object { "$_" } | Tee-Object -FilePath (Join-Path $carpeta 'flutter_test_integracion.txt')
   } finally { Pop-Location }
   (Invoke-Adb logcat -d -s $Etiqueta) | Out-File -LiteralPath (Join-Path $carpeta 'logcat_CAMPO_CNN_CP.txt') -Encoding utf8
+  $normalDespues = ((Invoke-Adb shell pm list packages $PaqueteNormal) -join "`n") -match $patronNormal
+  if ($normalAntes -and -not $normalDespues) {
+    Write-Warning "La app normal $PaqueteNormal ya no está instalada después de la prueba de integración."
+  } elseif ($normalAntes) {
+    Write-Host "App normal ${PaqueteNormal}: sigue instalada."
+  }
 }
 
 # ------------------------------------------------------------- sesión ------
