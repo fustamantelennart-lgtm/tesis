@@ -6,9 +6,9 @@ Aplicación Android (Flutter) para el diagnóstico en campo de **piricularia en 
 
 | Verificación | Resultado |
 |---|---|
-| Análisis estático y pruebas automatizadas | Sin incidencias; 69 pruebas aprobadas y 1 omitida (requiere TFLite en Android) |
+| Análisis estático y pruebas automatizadas | Sin errores; 89 pruebas aprobadas y 1 omitida (requiere TFLite en Android) |
 | **CP04 — concordancia Android ↔ Colab** | **629/629 fotografías dentro de tolerancia** en Samsung SM-A166M (Android 15): 0 scores fuera de tolerancia y 0 categorías distintas. Pendiente de revisión para su aprobación formal. [Informe](evidencia/cp04_4_samsung_pasa/INFORME_CP04_SAMSUNG.md) |
-| CP01–CP03, CP05–CP18 | Implementados y probados con dobles de Android; falta la observación en el teléfono. [Matriz de trazabilidad](docs/trazabilidad_cp.md) |
+| CP01–CP03, CP05–CP18 | Implementados y probados con dobles de Android; falta la observación en el teléfono. Listos para ejecutar con el modo prueba (plazos acelerados) y [`scripts/ejecutar_cp.ps1`](scripts/ejecutar_cp.ps1) según el [protocolo](docs/protocolo_cp_telefono.md). [Matriz de trazabilidad](docs/trazabilidad_cp.md) |
 
 ## Estructura
 
@@ -26,6 +26,7 @@ Aplicación Android (Flutter) para el diagnóstico en campo de **piricularia en 
 | [campo_cnn_app/README.md](campo_cnn_app/README.md) | Cómo compilar e instalar la app |
 | [docs/agente_seguimiento.md](docs/agente_seguimiento.md) | Especificación del agente de seguimiento |
 | [docs/trazabilidad_cp.md](docs/trazabilidad_cp.md) | Matriz CP01–CP18: implementación, prueba y evidencia |
+| [docs/protocolo_cp_telefono.md](docs/protocolo_cp_telefono.md) | Cómo ejecutar y evidenciar CP01–CP18 en el Samsung |
 | [docs/resultados_agente.md](docs/resultados_agente.md) | Borrador de resultados para la tesis |
 | [docs/hallazgos.md](docs/hallazgos.md) | Problemas detectados, cómo se reprodujeron y cómo se corrigieron |
 | [docs/bitacora_avance.md](docs/bitacora_avance.md) | Bitácora cronológica completa |

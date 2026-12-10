@@ -1,5 +1,16 @@
 # Campo CNN: avance y trazabilidad (15-11-2026)
 
+## Preparación de CP01–CP18 en teléfono (09-12-2026)
+
+Se auditó el código contra la Tabla IX. Antes de esta revisión solo CP04 tenía evidencia en el Samsung; los demás CP estaban implementados y probados con dobles de Android. Para ejecutarlos en el teléfono se agregó:
+
+- **Modo prueba** (`--dart-define=MODO_PRUEBA=true`): las reglas siguen siendo 72 h, 7 d y 7 d de inactividad; solo cambia la unidad de tiempo (1 día = 1 minuto). Se instala como `com.example.campo_cnn.prueba` y muestra «MODO PRUEBA» en todas las pantallas y en el título de los avisos. La variante se configura en `android/build.gradle.kts` para no alterar `android/app/build.gradle.kts`, que forma parte de la identidad de código de CP04.
+- **Bitácora `CAMPO_CNN_CP`**: una línea en logcat por evento del agente, con fecha, CP, caso y estado.
+- **Correcciones** de CP18 (mensaje de cámara denegada) y CP17 (JPEG truncado), descritas en [hallazgos.md](hallazgos.md). También se actualizaron los textos de Inicio y Diagnóstico que seguían diciendo que la concordancia estaba pendiente.
+- **Script y protocolo**: [`scripts/ejecutar_cp.ps1`](../scripts/ejecutar_cp.ps1) y [protocolo_cp_telefono.md](protocolo_cp_telefono.md); prueba de integración opcional `integration_test/agente_cp_test.dart`.
+
+Verificación en Windows: `flutter analyze` sin incidencias nuevas (15 avisos de estilo previos); `flutter test` con **89 pruebas aprobadas y 1 omitida** (69 anteriores y 20 nuevas). Compilaron la variante de prueba (`com.example.campo_cnn.prueba`, «Campo CNN PRUEBA») y la normal (`com.example.campo_cnn`, sin cambios de paquete). **Todavía no se ejecutó ningún CP de esta preparación en el teléfono**; CP01–CP03 y CP05–CP18 siguen pendientes de evidencia física.
+
 ## Resultado CP04 en Samsung físico (18–19-11-2026)
 
 La versión corregida se comparó en el Samsung SM-A166M, Android 15. La fase A ejecutó los 629 tensores de Colab directamente en `Motor` y `MotorDiagnostico`: 217 arroz y 412 caña, sin errores, scores fuera de tolerancia ni categorías distintas. La fase B procesó los 629 originales externos: 629 entradas verificadas y comparadas, 0 errores, 0 scores fuera de tolerancia y 0 categorías distintas. Los 629 tensores tuvieron diferencias numéricas pequeñas, registradas como diagnóstico y sin límite obligatorio nuevo. Tras perder la conexión USB en 394/629, la fase B reanudó el mismo ID y reutilizó exactamente 394 checkpoints verificados. El informe final tiene estado `comparacion_pasa` y no aprueba CP04 automáticamente. [Informe, JSON/CSV y registros completos](../evidencia/cp04_4_samsung_pasa/INFORME_CP04_SAMSUNG.md).

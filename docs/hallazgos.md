@@ -1,5 +1,21 @@
 # Contraste previo de hallazgos (15-11-2026)
 
+## Auditoría previa a los CP en teléfono (09-12-2026)
+
+Antes de ejecutar CP01–CP18 en el Samsung se cotejó el código con los resultados esperados de la Tabla IX. Se encontraron dos diferencias y se corrigieron con prueba automatizada:
+
+| Hallazgo | Cómo se comprobó | Corrección |
+|---|---|---|
+| CP18: con el permiso de cámara denegado, la app decía «La cámara no está disponible en este dispositivo», que es falso y no informa la restricción. | `_elegir` trataba igual `camera_access_denied` y `no_available_camera`. | `lib/mensajes.dart` distingue permiso denegado, cámara ausente y galería denegada («Se denegó el permiso de cámara… No se registró ninguna consulta.»). Prueba: `test/mensajes_test.dart`. |
+| CP17: un JPEG truncado (cabecera válida y datos incompletos) se decodificaba y producía un diagnóstico. El decodificador reproduce a libjpeg-turbo, que rellena los datos faltantes; Pillow, la referencia de Colab, rechaza el mismo archivo con «image file is truncated». | Prueba con `test/fixtures_cp/cp17_jpeg_truncado.jpg`: Pillow 12.2.0 lanza `OSError`; `PreparadorImagen.preparar` devolvía un tensor. | `lib/validacion_imagen.dart` rechaza, antes del preprocesamiento, el JPEG que termina sin su marcador EOI. El decodificador y el preprocesamiento no se modificaron, y el tensor de un archivo completo es idéntico. Las 20 imágenes JPEG de referencia de las pruebas se aceptan y sus versiones cortadas se rechazan. Prueba: `test/validacion_imagen_test.dart`. |
+
+Observaciones para la ejecución, sin cambio de código:
+
+- CP15 solo se puede provocar con caña: la agrupación exige el mismo instante UTC. En caña, revisión e inactividad vencen juntas (consulta + 7 d); en arroz no (72 h frente a 7 d).
+- Bajar el panel de notificaciones con la app en pantalla le quita el foco, y Flutter lo registra como reanudación, lo que reinicia la inactividad. Durante las esperas de CP11, CP12, CP13 y CP15, la app debe estar en segundo plano.
+- Las alarmas son inexactas, como en producción. El aviso puede publicarse algunos minutos después del plazo; el protocolo registra el retraso observado.
+- La app no puede saber sola que Android publicó un aviso. La publicación se acredita con `dumpsys notification` y el evento del sistema `notification_enqueue`.
+
 ## Contraste CP04 corregido en Samsung (18–19-11-2026)
 
 El fallo anterior de LDPlayer se investigó por etapas. La prueba independiente con Pillow 11.3.0 cubrió orientaciones EXIF 1–8 y mostró el riesgo de aplicar la orientación dos veces; la verificación local de las 629 imágenes encontró RGB coincidente con Pillow tras la corrección del decodificador. La ejecución posterior en Samsung SM-A166M separó tensores de Colab directos en ambos motores (fase A) y preprocesamiento desde originales (fase B). Ambas fases cubrieron 217 arroz y 412 caña con 0 errores, 0 incumplimientos de score y 0 diferencias de categoría. El tensor no es idéntico bit a bit: su mayor diferencia absoluta fue 9,983778 × 10⁻⁶ en arroz y 5,960464 × 10⁻⁷ en caña; estas métricas no se usaron como criterio obligatorio. La fase B reanudó 394 checkpoints tras una desconexión USB. [Informe y evidencias Samsung](../evidencia/cp04_4_samsung_pasa/INFORME_CP04_SAMSUNG.md). La aprobación formal de CP04 sigue sujeta a revisión de esta evidencia; el comparador no la marca automáticamente. El hallazgo de LDPlayer abajo se conserva como registro de la versión anterior.

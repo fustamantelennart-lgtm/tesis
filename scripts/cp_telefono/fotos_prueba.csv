@@ -1,0 +1,6 @@
+nombre,ruta_cp04,cultivo,sha256,score_samsung_cp04,categoria_esperada,uso
+arroz_positiva_1.jpg,arroz/val/piricularia/val_arroz_piricularia_0133.jpg,arroz,0ce4a069e76beeeb35e498ae010e23f7f829214d58205400009608d88837952b,0.9995695352554321,positivo,CP01 CP03 CP05 CP07 CP08 CP11
+arroz_positiva_2.jpg,arroz/val/piricularia/val_arroz_piricularia_0129.jpg,arroz,c287c1ad6c97e833318f3000da59b5273165d8351e710329395bc4868b333a78,0.9995123744010925,positivo,CP09
+arroz_sana.jpg,arroz/val/sano/val_arroz_sano_0011.jpg,arroz,10f8dabb62429d57550663d436ef2a0ced4b354a785265bb87b99ea9dad7d4af,0.0014296692097559571,sano,CP10 CP14
+cana_positiva.jpg,cana/val/roya/test_cana_roya_0019.jpg,cana,74f988ed62480e1cacf012f9ff1d66d3adecd545ad581760df8e0431f2e91f62,1.0,positivo,CP15
+cana_sana.jpg,cana/val/sano/train_cana_sano_0559.JPG,cana,a6ee011c616f6d5d95f34662d986ec17a03368a33bd754cb9263e082e5fa27d7,5.332297092763838e-8,sano,CP01 CP06
