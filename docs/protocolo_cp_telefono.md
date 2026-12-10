@@ -44,8 +44,8 @@ La app no puede observar por sí misma que Android mostró un aviso. La publicac
 
 ## Preparación (una vez)
 
-1. En la PC: Flutter 3.44.6, adb y Python 3 (`py -3`). Repositorio en el commit que se va a probar, sin cambios pendientes en `campo_cnn_app/lib`.
-2. Las cinco fotografías de validación deben estar en `evidencia/cp_telefono/fotos_prueba/` (no se versiona) con estos nombres. Ya se copiaron el 09-12-2026, con el SHA-256 verificado:
+1. En la PC con Windows: Flutter 3.44.6, Android SDK con Platform-Tools y Build-Tools (el script los busca en `ANDROID_HOME`, `ANDROID_SDK_ROOT` o `%LOCALAPPDATA%\Android\Sdk`) y Python 3 (`py -3`). Clonar o actualizar el repositorio (`git pull`), ejecutar `flutter pub get` dentro de `campo_cnn_app` y no dejar cambios pendientes en `campo_cnn_app/lib`. Si PowerShell bloquea el script, ejecutar antes `Set-ExecutionPolicy -Scope Process Bypass`.
+2. Las cinco fotografías de validación están versionadas en `evidencia/cp_telefono/fotos_prueba/` con estos nombres. `-Preparar` verifica su SHA-256 antes de copiarlas al teléfono:
 
    | Nombre | Fotografía de validación | Resultado esperado (CP04 en Samsung) | Uso |
    |---|---|---|---|
