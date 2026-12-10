@@ -26,7 +26,8 @@ Aplicación Android (Flutter) para el diagnóstico en campo de **piricularia en 
 | [campo_cnn_app/README.md](campo_cnn_app/README.md) | Cómo compilar e instalar la app |
 | [docs/agente_seguimiento.md](docs/agente_seguimiento.md) | Especificación del agente de seguimiento |
 | [docs/trazabilidad_cp.md](docs/trazabilidad_cp.md) | Matriz CP01–CP18: implementación, prueba y evidencia |
-| [docs/protocolo_cp_telefono.md](docs/protocolo_cp_telefono.md) | Cómo ejecutar y evidenciar CP01–CP18 en el Samsung |
+| [docs/guia_validacion_cp.md](docs/guia_validacion_cp.md) | **Empieza aquí** para validar CP01–CP18 en tu celular: requisitos, comandos y qué tocar en cada paso |
+| [docs/protocolo_cp_telefono.md](docs/protocolo_cp_telefono.md) | Detalle técnico y criterio «Cumple si» de cada CP en un teléfono Android 13+ |
 | [docs/resultados_agente.md](docs/resultados_agente.md) | Borrador de resultados para la tesis |
 | [docs/hallazgos.md](docs/hallazgos.md) | Problemas detectados, cómo se reprodujeron y cómo se corrigieron |
 | [docs/bitacora_avance.md](docs/bitacora_avance.md) | Bitácora cronológica completa |
